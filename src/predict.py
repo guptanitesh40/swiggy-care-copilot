@@ -81,3 +81,60 @@ def predict_batch(input_csv, output_csv, version="v2"):
     os.makedirs(os.path.dirname(output_csv) or ".", exist_ok=True)
     result.to_csv(output_csv, index=False)
     return result
+
+
+def main():
+    """Part F task 3: time 100 predict_one calls against one predict_batch call over all orders,
+    check that both modes agree, and write the timing section of docs/api_log.md."""
+    from src.report import md_table, write_section
+
+    clean = pd.read_csv(CLEAN_ORDERS)
+    records = clean.drop(columns=["refund_requested"]).to_dict("records")
+    load_model("v2")
+    _segment_assets()
+    predict_one(records[0])  # warm-up so both modes are timed with the model already loaded
+
+    start = time.perf_counter()
+    for r in records[:100]:
+        predict_one(r)
+    one_total = time.perf_counter() - start
+
+    start = time.perf_counter()
+    batch = predict_batch(CLEAN_ORDERS, BATCH_OUTPUT)
+    batch_total = time.perf_counter() - start
+
+    # agreement on 20 orders: in memory (before any CSV is read back) and after re-reading the CSV
+    sample = clean.sample(20, random_state=42)
+    one = np.array([predict_one(r) for r in sample.drop(columns=["refund_requested"]).to_dict("records")])
+    in_memory = batch.set_index("order_id").loc[sample["order_id"], "refund_risk_probability"].to_numpy()
+    reread = pd.read_csv(BATCH_OUTPUT).set_index("order_id").loc[sample["order_id"], "refund_risk_probability"].to_numpy()
+    diff_mem, diff_csv = float(np.abs(one - in_memory).max()), float(np.abs(one - reread).max())
+    assert diff_mem <= 1e-9 and diff_csv <= 1e-6
+
+    table = pd.DataFrame([
+        {"mode": "real-time: predict_one", "orders scored": 100, "total time (ms)": one_total * 1000,
+         "time per order (ms)": one_total * 1000 / 100},
+        {"mode": "batch: predict_batch", "orders scored": len(batch), "total time (ms)": batch_total * 1000,
+         "time per order (ms)": batch_total * 1000 / len(batch)},
+    ])
+    md = f"""## 1. Batch versus real-time prediction
+
+`src/predict.py` (model `v2`, `RISK_THRESHOLD = {RISK_THRESHOLD}`), timed with `time.perf_counter()` after one warm-up call. `predict_one` was called on the first 100 cleaned orders one at a time; `predict_batch("{CLEAN_ORDERS}", "{BATCH_OUTPUT}")` scored all {len(batch):,} orders in one call (including reading the input CSV and writing the output CSV).
+
+{md_table(table, floatfmt='.3f')}
+
+Average time of one `predict_one` call: **{one_total * 1000 / 100:.3f} ms**. Batch scoring is **{(one_total / 100) / (batch_total / len(batch)):.0f}x faster per order**, because features, segment look-ups and the model run once over a whole table instead of once per order.
+
+Agreement check on 20 random orders (`random_state=42`): largest difference between `predict_one` and the in-memory `predict_batch` probabilities = **{diff_mem:.2e}** (required <= 1e-9); after re-reading the written CSV = **{diff_csv:.2e}** (required <= 1e-6).
+
+**Which mode for which care use case:**
+- **Batch** for the nightly proactive list: score all of the day's orders at once, flag those at or above `RISK_THRESHOLD`, and hand the list to care agents for proactive checks before customers complain; per-order cost is lowest and nobody is waiting on the answer.
+- **Real-time** (`predict_one` behind `POST /predict-risk`, and the agent's `predict_refund_risk` tool) for a live chat or an incoming ticket about one order, where the answer is needed within the conversation and only that one order matters.
+- The same features, model and threshold are used in both modes, so a customer gets the same risk score whichever path scores their order.
+"""
+    write_section(os.path.join("docs", "api_log.md"), "timing", md, title="API log (Part F)")
+    print(md)
+
+
+if __name__ == "__main__":
+    main()
