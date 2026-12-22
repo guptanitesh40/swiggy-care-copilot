@@ -31,7 +31,11 @@ def write_section(path, key, markdown, title=None):
 
 
 def md_table(df, index=False, floatfmt=".4f"):
-    """Render a DataFrame as a GitHub Markdown table."""
+    """Render a DataFrame as a GitHub Markdown table (integer columns stay whole numbers)."""
+    df = df.copy()
+    for col in df.columns:
+        if pd.api.types.is_integer_dtype(df[col]) or pd.api.types.is_bool_dtype(df[col]):
+            df[col] = df[col].astype(object)
     return df.to_markdown(index=index, floatfmt=floatfmt)
 
 
