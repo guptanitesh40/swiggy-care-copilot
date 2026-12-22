@@ -82,7 +82,10 @@ def get_embedder():
     """The all-MiniLM-L6-v2 sentence-embedding model on CPU (loaded once, then cached)."""
     if "embedder" not in _cache:
         from sentence_transformers import SentenceTransformer
-        _cache["embedder"] = SentenceTransformer(EMBEDDING_MODEL, device="cpu")
+        try:  # use the locally cached copy if there is one (no network call)
+            _cache["embedder"] = SentenceTransformer(EMBEDDING_MODEL, device="cpu", local_files_only=True)
+        except Exception:  # first run: download once from the public Hugging Face hub
+            _cache["embedder"] = SentenceTransformer(EMBEDDING_MODEL, device="cpu")
     return _cache["embedder"]
 
 
