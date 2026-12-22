@@ -16,7 +16,7 @@ from src.segments import SEGMENT_COLUMNS, SEGMENTER_PATH, SEGMENTS_PATH
 from src.train import MODEL_FILES, model_matrix
 
 # Cheapest threshold in the cost table of docs/modelling_report.md, section 6.
-RISK_THRESHOLD = 0.3
+RISK_THRESHOLD = 0.2
 
 CLEAN_ORDERS = os.path.join("data", "processed", "orders_clean.csv")
 BATCH_OUTPUT = os.path.join("data", "processed", "predictions_batch.csv")
